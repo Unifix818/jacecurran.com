@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Text adventure</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1 id="title">Text adventure</h1>
+  <p class="sub">The story updates when the game master writes. Suggest what happens next.</p>
+
+  <h2>Story so far</h2>
+  <div id="story"><p class="hint">Loading the story…</p></div>
+
+  <h2>Your move</h2>
+  <div class="row">
+    <input id="handle" maxlength="20" placeholder="Handle" aria-label="Handle">
+    <input id="color" type="color" value="#7fd1b9" aria-label="Your color">
+  </div>
+  <div class="row"><textarea id="text" maxlength="500" placeholder="What do you do?" aria-label="Your move"></textarea></div>
+  <div class="row"><button id="send">Submit move</button><span class="hint">One move in the queue at a time. Withdraw yours to change it.</span></div>
+  <p class="err" id="msg" role="status"></p>
+
+  <h2 id="qh">Queue</h2>
+  <div id="queue"></div>
+</main>
+
+<script type="module">
+import { fs, au, db, auth, GAME_ID, el, isClean, safeColor } from './shared.js';
+const { doc, collection, query, where, orderBy, onSnapshot, setDoc, deleteDoc, updateDoc, arrayUnion, serverTimestamp } = fs;
+const $ = (id) => document.getElementById(id);
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+const msg = (t) => ($('msg').textContent = t);
+
+$('handle').value = store('handle') || '';
+$('color').value = store('color') || '#7fd1b9';
+
+let game = null, uid = null, unsubQ = null;
+const Q = collection(db, 'games', GAME_ID, 'submissions');
+
+// Story: live feed, oldest first.
+onSnapshot(query(collection(db, 'games', GAME_ID, 'story'), orderBy('createdAt')), (s) => {
+  const nodes = s.docs.map((d) => {
+    const x = d.data();
+    return x.kind === 'player'
+      ? el('p', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text)
+      : el('p', { className: 'e' }, x.text);
+  });
+  $('story').replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'hint' }, 'Nothing here yet. The game master will start the story soon.')]));
+}, () => $('story').replaceChildren(el('p', { className: 'err' }, 'Could not load the story. Refresh to try again.')));
+
+// Game settings: title, open/closed, whether the queue and votes are shown.
+onSnapshot(doc(db, 'games', GAME_ID), (s) => {
+  game = s.exists() ? s.data() : null;
+  if (game) { $('title').textContent = game.title || 'Text adventure'; document.title = $('title').textContent; }
+  $('send').disabled = !game || !game.open;
+  if (game && !game.open) msg('This game is closed for new moves.');
+  startQueue();
+});
+
+function startQueue() {
+  if (!uid || !game) return;
+  unsubQ && unsubQ();
+  const q = game.queueVisible ? query(Q, where('hidden', '==', false)) : query(Q, where('uid', '==', uid));
+  $('qh').textContent = game.queueVisible ? 'Queue' : 'Your move in the queue';
+  unsubQ = onSnapshot(q, renderQueue, () => $('queue').replaceChildren(el('p', { className: 'err' }, 'Could not load the queue.')));
+}
+
+function renderQueue(s) {
+  const items = s.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => (b.voters?.length || 0) - (a.voters?.length || 0) || (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+  if (!items.length) return $('queue').replaceChildren(el('p', { className: 'hint' }, 'No moves yet. Be the first.'));
+  $('queue').replaceChildren(...items.map((x) => {
+    const mine = x.uid === uid, voted = x.voters?.includes(uid);
+    const row = el('div', { className: 'row' });
+    if (game.queueVisible && game.upvotes) {
+      row.append(el('button', {
+        className: 'g', disabled: voted || mine,
+        textContent: `▲ ${x.voters?.length || 0}`,
+        title: mine ? 'You cannot vote for your own move' : voted ? 'Already voted' : 'Vote for this move',
+        onclick: () => updateDoc(doc(Q, x.id), { voters: arrayUnion(uid) }).catch(() => msg('Vote failed.')),
+      }));
+    }
+    if (mine) row.append(el('button', { className: 'g', textContent: 'Withdraw', onclick: () => deleteDoc(doc(Q, x.id)) }));
+    return el('div', { className: 'card', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text, row);
+  }));
+}
+
+$('send').onclick = async () => {
+  const handle = $('handle').value.trim().slice(0, 20), text = $('text').value.trim(), color = $('color').value;
+  if (!uid) return msg('Still connecting. Try again in a moment.');
+  if (!handle || !text) return msg('Add a handle and a move first.');
+  if (!isClean(handle) || !isClean(text)) return msg('Please rephrase that. It tripped the language filter.');
+  store('handle', handle); store('color', color);
+  try {
+    await setDoc(doc(Q, uid), { uid, handle, color, text, createdAt: serverTimestamp(), hidden: false, voters: [] });
+    $('text').value = ''; msg('');
+  } catch {
+    msg('Could not submit. You may already have a move in the queue (withdraw it first), or the game is closed.');
+  }
+};
+
+au.onAuthStateChanged(auth, (u) => { if (u) { uid = u.uid; startQueue(); } });
+au.signInAnonymously(auth).catch(() => msg('Could not connect. Refresh to try again.'));
+</script>
+</body>
+</html>
