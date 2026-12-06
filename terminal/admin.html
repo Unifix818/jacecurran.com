@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Game master</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Game master</h1>
+
+  <section id="gate">
+    <h2>Sign in</h2>
+    <div class="row"><input id="email" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="login">Sign in</button></div>
+    <p class="err" id="err" role="status"></p>
+  </section>
+
+  <section id="app" hidden>
+    <p class="hint">Your UID (paste into firestore.rules): <code id="uid"></code></p>
+
+    <h2>Game settings</h2>
+    <div class="row">
+      <input id="gtitle" placeholder="Game title">
+      <label><input type="checkbox" id="gopen"> Accepting moves</label>
+      <label><input type="checkbox" id="gvis"> Show queue to players</label>
+      <label><input type="checkbox" id="gvote"> Allow upvotes</label>
+      <button id="gsave">Save settings</button>
+    </div>
+    <p class="err" id="gerr" role="status"></p>
+
+    <h2>Queue</h2>
+    <div id="queue"></div>
+    <div class="row"><button class="g" id="clear">Clear queue without locking</button></div>
+
+    <h2>Write the next part</h2>
+    <textarea id="gm" placeholder="What happens next?" aria-label="Narration"></textarea>
+    <div class="row"><button id="post">Post narration</button></div>
+    <p class="err" id="perr" role="status"></p>
+
+    <h2>Story so far</h2>
+    <div id="story"></div>
+  </section>
+</main>
+
+<script type="module">
+import { fs, au, db, auth, GAME_ID, el, safeColor } from './shared.js';
+const { doc, collection, query, orderBy, onSnapshot, setDoc, addDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp } = fs;
+const $ = (id) => document.getElementById(id);
+const G = doc(db, 'games', GAME_ID), S = collection(db, 'games', GAME_ID, 'story'), Q = collection(db, 'games', GAME_ID, 'submissions');
+let subs = [], started = false;
+const fail = (id) => (e) => ($(id).textContent = e.message);
+
+$('login').onclick = () => au.signInWithEmailAndPassword(auth, $('email').value, $('pw').value).catch(fail('err'));
+au.onAuthStateChanged(auth, (u) => {
+  const ok = !!u && !u.isAnonymous;
+  $('gate').hidden = ok; $('app').hidden = !ok;
+  if (ok) { $('uid').textContent = u.uid; if (!started) { started = true; start(); } }
+});
+
+function start() {
+  onSnapshot(G, (s) => {
+    const g = s.data() || { title: 'Text adventure', open: true, queueVisible: true, upvotes: true };
+    $('gtitle').value = g.title; $('gopen').checked = g.open; $('gvis').checked = g.queueVisible; $('gvote').checked = g.upvotes;
+    if (!s.exists()) $('gerr').textContent = 'No game exists yet. Click Save settings to create it.';
+  });
+  $('gsave').onclick = () => setDoc(G, { title: $('gtitle').value.trim() || 'Text adventure', open: $('gopen').checked, queueVisible: $('gvis').checked, upvotes: $('gvote').checked })
+    .then(() => ($('gerr').textContent = 'Saved.')).catch(fail('gerr'));
+
+  onSnapshot(Q, (s) => {
+    subs = s.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.voters?.length || 0) - (a.voters?.length || 0) || (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+    renderQueue();
+  });
+  onSnapshot(query(S, orderBy('createdAt')), (s) => $('story').replaceChildren(...s.docs.map((d) => {
+    const x = d.data(), del = el('button', { className: 'g', textContent: 'Delete', onclick: () => confirm('Delete this entry?') && deleteDoc(d.ref) });
+    return x.kind === 'player'
+      ? el('div', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text, el('div', { className: 'row' }, del))
+      : el('div', { className: 'e' }, x.text, el('div', { className: 'row' }, del));
+  })));
+}
+
+function renderQueue() {
+  if (!subs.length) return $('queue').replaceChildren(el('p', { className: 'hint' }, 'The queue is empty.'));
+  $('queue').replaceChildren(...subs.map((x) => el('div', { className: 'card' + (x.hidden ? ' dim' : ''), style: `--c:${safeColor(x.color)}` },
+    el('b', {}, x.handle + ': '), x.text,
+    el('div', { className: 'row' },
+      el('span', { className: 'hint' }, `▲ ${x.voters?.length || 0}${x.hidden ? ' (hidden from players)' : ''}`),
+      el('button', { textContent: 'Lock this move', onclick: () => lock(x) }),
+      el('button', { className: 'g', textContent: x.hidden ? 'Unhide' : 'Hide', onclick: () => updateDoc(doc(Q, x.id), { hidden: !x.hidden }) }),
+      el('button', { className: 'g', textContent: 'Ban', onclick: () => ban(x) })))));
+}
+
+// Adds the chosen move to the story, then clears the whole queue for the next round.
+async function lock(x) {
+  if (!confirm(`Lock ${x.handle}'s move and clear the queue?`)) return;
+  const b = writeBatch(db);
+  b.set(doc(S), { kind: 'player', handle: x.handle, color: x.color, text: x.text, createdAt: serverTimestamp() });
+  subs.forEach((s) => b.delete(doc(Q, s.id)));
+  await b.commit();
+}
+async function ban(x) {
+  if (!confirm(`Ban ${x.handle}? They lose the ability to submit or vote from this browser.`)) return;
+  await setDoc(doc(db, 'banned', x.uid), { handle: x.handle, at: serverTimestamp() });
+  await deleteDoc(doc(Q, x.id));
+}
+$('clear').onclick = async () => {
+  if (!subs.length || !confirm('Clear every move in the queue?')) return;
+  const b = writeBatch(db); subs.forEach((s) => b.delete(doc(Q, s.id))); await b.commit();
+};
+$('post').onclick = () => {
+  const text = $('gm').value.trim();
+  if (!text) return;
+  addDoc(S, { kind: 'gm', text, createdAt: serverTimestamp() }).then(() => { $('gm').value = ''; $('perr').textContent = ''; }).catch(fail('perr'));
+};
+</script>
+</body>
+</html>
