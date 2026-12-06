@@ -5,11 +5,15 @@ import * as au from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js
 // Firebase console > Project settings > Your apps > Web app.
 // These values are not secrets; the Firestore rules are what protect the data.
 const firebaseConfig = {
-  apiKey: 'PASTE_ME',
-  authDomain: 'PASTE_ME',
-  projectId: 'PASTE_ME',
-  appId: 'PASTE_ME',
+  apiKey: "AIzaSyATld0TI-1pfOiWTslCeS9dY6edHevD_K4",
+  authDomain: "the-terminal-db025.firebaseapp.com",
+  projectId: "the-terminal-db025",
+  storageBucket: "the-terminal-db025.firebasestorage.app",
+  messagingSenderId: "190469670460",
+  appId: "1:190469670460:web:9f45d94a4f28267cf2a539",
+  measurementId: "G-CVW354H5F6"
 };
+
 
 // One id per game. Start a new game by changing this; old games stay as archives.
 export const GAME_ID = 'game-1';
