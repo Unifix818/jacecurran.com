@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Game master</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <main>
@@ -13,7 +13,11 @@
 
   <section id="gate">
     <h2>Sign in</h2>
-    <div class="row"><input id="email" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button id="login">Sign in</button></div>
+    <form id="loginform" class="row" method="post" action="#">
+      <input id="email" name="email" type="email" placeholder="Email" autocomplete="username" required>
+      <input id="pw" name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
     <p class="err" id="err" role="status"></p>
   </section>
 
@@ -36,6 +40,7 @@
 
     <h2>Write the next part</h2>
     <textarea id="gm" placeholder="What happens next?" aria-label="Narration"></textarea>
+    <p class="hint">Formatting: **bold**, *italic*, ~~strike~~, `code`.</p>
     <div class="row"><button id="post">Post narration</button></div>
     <p class="err" id="perr" role="status"></p>
 
@@ -46,13 +51,17 @@
 
 <script type="module">
 import { fs, au, db, auth, GAME_ID, el, safeColor } from './shared.js';
+import { md } from './markup.js';
 const { doc, collection, query, orderBy, onSnapshot, setDoc, addDoc, deleteDoc, updateDoc, writeBatch, serverTimestamp } = fs;
 const $ = (id) => document.getElementById(id);
 const G = doc(db, 'games', GAME_ID), S = collection(db, 'games', GAME_ID, 'story'), Q = collection(db, 'games', GAME_ID, 'submissions');
 let subs = [], started = false;
 const fail = (id) => (e) => ($(id).textContent = e.message);
 
-$('login').onclick = () => au.signInWithEmailAndPassword(auth, $('email').value, $('pw').value).catch(fail('err'));
+$('loginform').onsubmit = (e) => {
+  e.preventDefault();
+  au.signInWithEmailAndPassword(auth, $('email').value, $('pw').value).catch(fail('err'));
+};
 au.onAuthStateChanged(auth, (u) => {
   const ok = !!u && !u.isAnonymous;
   $('gate').hidden = ok; $('app').hidden = !ok;
@@ -76,15 +85,15 @@ function start() {
   onSnapshot(query(S, orderBy('createdAt')), (s) => $('story').replaceChildren(...s.docs.map((d) => {
     const x = d.data(), del = el('button', { className: 'g', textContent: 'Delete', onclick: () => confirm('Delete this entry?') && deleteDoc(d.ref) });
     return x.kind === 'player'
-      ? el('div', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text, el('div', { className: 'row' }, del))
-      : el('div', { className: 'e' }, x.text, el('div', { className: 'row' }, del));
+      ? el('div', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), md(x.text), el('div', { className: 'row' }, del))
+      : el('div', { className: 'e' }, md(x.text), el('div', { className: 'row' }, del));
   })));
 }
 
 function renderQueue() {
   if (!subs.length) return $('queue').replaceChildren(el('p', { className: 'hint' }, 'The queue is empty.'));
   $('queue').replaceChildren(...subs.map((x) => el('div', { className: 'card' + (x.hidden ? ' dim' : ''), style: `--c:${safeColor(x.color)}` },
-    el('b', {}, x.handle + ': '), x.text,
+    el('b', {}, x.handle + ': '), md(x.text),
     el('div', { className: 'row' },
       el('span', { className: 'hint' }, `▲ ${x.voters?.length || 0}${x.hidden ? ' (hidden from players)' : ''}`),
       el('button', { textContent: 'Lock this move', onclick: () => lock(x) }),

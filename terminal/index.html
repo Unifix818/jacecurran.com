@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Text adventure</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <main>
@@ -20,7 +20,7 @@
     <input id="color" type="color" value="#7fd1b9" aria-label="Your color">
   </div>
   <div class="row"><textarea id="text" maxlength="500" placeholder="What do you do?" aria-label="Your move"></textarea></div>
-  <div class="row"><button id="send">Submit move</button><span class="hint">One move in the queue at a time. Withdraw yours to change it.</span></div>
+  <div class="row"><button id="send">Submit move</button><span class="hint">One move in the queue at a time. Withdraw yours to change it. Formatting: **bold**, *italic*, ~~strike~~, `code`.</span></div>
   <p class="err" id="msg" role="status"></p>
 
   <h2 id="qh">Queue</h2>
@@ -29,6 +29,7 @@
 
 <script type="module">
 import { fs, au, db, auth, GAME_ID, el, isClean, safeColor } from './shared.js';
+import { md } from './markup.js';
 const { doc, collection, query, where, orderBy, onSnapshot, setDoc, deleteDoc, updateDoc, arrayUnion, serverTimestamp } = fs;
 const $ = (id) => document.getElementById(id);
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
@@ -45,8 +46,8 @@ onSnapshot(query(collection(db, 'games', GAME_ID, 'story'), orderBy('createdAt')
   const nodes = s.docs.map((d) => {
     const x = d.data();
     return x.kind === 'player'
-      ? el('p', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text)
-      : el('p', { className: 'e' }, x.text);
+      ? el('p', { className: 'e p', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), md(x.text))
+      : el('p', { className: 'e' }, md(x.text));
   });
   $('story').replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'hint' }, 'Nothing here yet. The game master will start the story soon.')]));
 }, () => $('story').replaceChildren(el('p', { className: 'err' }, 'Could not load the story. Refresh to try again.')));
@@ -84,7 +85,7 @@ function renderQueue(s) {
       }));
     }
     if (mine) row.append(el('button', { className: 'g', textContent: 'Withdraw', onclick: () => deleteDoc(doc(Q, x.id)) }));
-    return el('div', { className: 'card', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), x.text, row);
+    return el('div', { className: 'card', style: `--c:${safeColor(x.color)}` }, el('b', {}, x.handle + ': '), md(x.text), row);
   }));
 }
 
