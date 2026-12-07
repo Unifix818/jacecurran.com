@@ -1,0 +1,51 @@
+:root{--fg:#e8e8e8;--dim:#8d8d8d;--bad:#ff7b72;--px:16px;
+  --mono:"VT323",ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:#000}
+body{color:var(--fg);font:21px/1.25 var(--mono);display:grid;place-items:center}
+
+/* Mobile first: the screen fills the viewport, no bezel. */
+.monitor{width:100%;height:var(--h,100dvh);display:flex}
+.screen{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  background:#050505;text-shadow:0 0 5px rgba(255,255,255,.28);animation:flick 5s steps(1) infinite}
+
+/* Desktop: drawn plastic bezel and a curved-ish tube. */
+@media (min-width:820px){
+  :root{--px:44px;font-size:23px}
+  .monitor{width:min(960px,96vw);height:min(88vh,780px);padding:26px 30px 36px;border-radius:30px;
+    background:linear-gradient(145deg,#2b2b2d,#121213 60%,#1c1c1d);
+    box-shadow:0 0 0 1px #000,inset 0 2px 1px rgba(255,255,255,.07),inset 0 -3px 8px rgba(0,0,0,.6),0 30px 70px rgba(0,0,0,.9)}
+  .screen{border-radius:7% / 9%;box-shadow:0 0 0 6px #0a0a0a,0 0 40px rgba(255,255,255,.05)}
+}
+
+/* Scanlines + vignette, and a slow refresh bar. */
+.screen::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;
+  background:repeating-linear-gradient(to bottom,rgba(0,0,0,.3) 0 1px,transparent 1px 3px),
+             radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6) 100%)}
+.screen::before{content:"";position:absolute;left:0;right:0;top:-30%;height:30%;pointer-events:none;z-index:4;
+  background:linear-gradient(to bottom,transparent,rgba(255,255,255,.035),transparent);animation:roll 8s linear infinite}
+@keyframes roll{to{transform:translateY(430%)}}
+@keyframes flick{0%,100%{opacity:1}7%{opacity:.965}8%{opacity:1}52%{opacity:.975}53%{opacity:1}}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.screen,.screen::before,.cur::after{animation:none}}
+
+.hdr,.out,.queue,.prompt{padding-left:var(--px);padding-right:var(--px)}
+.hdr{display:flex;justify-content:space-between;gap:12px;color:var(--dim);padding-top:14px;padding-bottom:6px;border-bottom:1px dashed #333}
+.out{flex:1;min-height:0;overflow-y:auto;padding-top:12px;padding-bottom:8px;scrollbar-width:thin;scrollbar-color:#333 transparent}
+.e{margin:0 0 .7em;white-space:pre-wrap;overflow-wrap:anywhere}
+.sys{margin:0;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
+.sys.err{color:var(--bad)}
+b.h{color:var(--c);text-shadow:0 0 6px var(--c);font-weight:400}
+.cur{margin:0}.cur::after{content:"█";animation:blink 1s steps(1) infinite}
+code{background:#141414;padding:0 4px}
+
+.queue{border-top:1px dashed #333;max-height:30%;overflow-y:auto;padding-top:6px;padding-bottom:6px}
+.queue.off{display:none}
+.qh{color:var(--dim)}
+.q{display:flex;gap:.6em;cursor:pointer;overflow-wrap:anywhere}
+.q .n,.q .v{flex:none;color:var(--dim)}
+.q.mine .v{color:var(--fg)}
+
+.prompt{display:flex;gap:.5em;align-items:flex-start;padding-top:8px;padding-bottom:14px;border-top:1px dashed #333}
+#ps{flex:none;color:var(--c,#7fd1b9);text-shadow:0 0 6px currentColor}
+textarea{flex:1;min-width:0;max-height:7.5em;padding:0;margin:0;border:0;outline:0;resize:none;background:none;color:inherit;font:inherit;text-shadow:inherit;caret-color:var(--fg)}

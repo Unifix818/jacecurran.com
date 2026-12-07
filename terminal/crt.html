@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="crt.css">
+</head>
+<body>
+<div class="monitor"><div class="screen" id="screen">
+  <div class="hdr"><span id="title">terminal</span><span id="state">no signal</span></div>
+  <div class="out" id="out"><div id="story"></div><div id="sys" aria-live="polite"></div><p class="cur"></p></div>
+  <div class="queue" id="queue"><div class="qh" id="qh">queue</div><div id="qlist"></div></div>
+  <div class="prompt"><span id="ps">guest&gt;</span><textarea id="cmd" rows="1" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command or move"></textarea></div>
+</div></div>
+
+<script type="module">
+import { fs, au, db, auth, GAME_ID, el, isClean, safeColor } from './shared.js';
+import { md } from './markup.js';
+const { doc, collection, query, where, orderBy, onSnapshot, setDoc, deleteDoc, updateDoc, arrayUnion, serverTimestamp } = fs;
+const $ = (id) => document.getElementById(id);
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+const Q = collection(db, 'games', GAME_ID, 'submissions');
+const COLORS = { coral: '#ff6b6b', orange: '#ff9f43', yellow: '#feca57', lime: '#a3e635', green: '#4ade80', mint: '#7fd1b9', sky: '#38bdf8', blue: '#6c8cff', violet: '#a78bfa', magenta: '#e879f9', pink: '#f472b6', silver: '#e5e7eb' };
+
+let handle = store('handle') || '', color = (store('color') || '').toLowerCase();
+if (!/^#[0-9a-f]{6}$/.test(color)) color = COLORS.mint;
+let game = null, uid = null, unsubQ = null, items = [], stick = true;
+
+// ---- Screen output ----
+const out = $('out');
+out.onscroll = () => { stick = out.scrollHeight - out.scrollTop - out.clientHeight < 40; };
+const down = () => { if (stick) out.scrollTop = out.scrollHeight; };
+const emit = (cls, ...kids) => {
+  const s = $('sys'); s.append(el('p', { className: 'sys ' + cls }, ...kids));
+  while (s.children.length > 40) s.firstChild.remove();
+  down();
+};
+const say = (...k) => emit('', ...k), err = (...k) => emit('err', ...k);
+const paintPrompt = () => { $('ps').textContent = (handle || 'guest') + '>'; $('ps').style.setProperty('--c', color); };
+const fit = () => { const c = $('cmd'); c.style.height = 'auto'; c.style.height = c.scrollHeight + 'px'; };
+
+// ---- Commands ----
+const CMDS = {
+  help() {
+    ['/handle <name>      set your handle', '/color [name|#hex]  pick your color (no argument lists them)', '/vote <n>          upvote queue entry n (or tap it)',
+     '/queue             show or hide the queue', '/withdraw          retract your queued move', 'anything else      submit as your move']
+      .forEach((l) => say(l));
+  },
+  handle(a) {
+    const h = a.trim().slice(0, 20);
+    if (!h) return say('usage: /handle <name>');
+    if (!isClean(h)) return err('pick another handle.');
+    handle = h; store('handle', h); paintPrompt(); say('handle set.');
+  },
+  color(a) {
+    a = a.trim().toLowerCase();
+    if (!a) return say('colors: ', ...Object.entries(COLORS).flatMap(([n, c]) => [el('b', { className: 'h', style: `--c:${c}` }, n), ' ']), 'or a hex like #ff8800');
+    const c = COLORS[a] || (/^#[0-9a-f]{6}$/.test(a) ? a : null);
+    if (!c) return err('unknown color. try /color for the list.');
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    if ((r * 299 + g * 587 + b * 114) / 1000 < 90) return err('too dark to read on black.');
+    color = c; store('color', c); paintPrompt(); say('color set.');
+  },
+  queue() { $('queue').classList.toggle('off'); },
+  vote(a) { return voteItem(items[parseInt(a, 10) - 1]); },
+  async withdraw() {
+    if (!items.some((x) => x.uid === uid)) return say('nothing to withdraw.');
+    try { await deleteDoc(doc(Q, uid)); say('move withdrawn.'); } catch { err('could not withdraw.'); }
+  },
+};
+
+async function voteItem(x) {
+  if (!x) return err('no such entry.');
+  if (!game?.queueVisible || !game.upvotes) return err('voting is off.');
+  if (x.uid === uid) return err("you can't vote for your own move.");
+  if (x.voters?.includes(uid)) return err('already voted.');
+  try { await updateDoc(doc(Q, x.id), { voters: arrayUnion(uid) }); } catch { err('vote failed.'); }
+}
+
+async function submitMove(text) {
+  if (!uid) return err('still connecting. try again in a moment.');
+  if (!game?.open) return err('the game is closed for new moves.');
+  if (!handle) return err('set a handle first: /handle <name>');
+  if (text.length > 500) return err('too long (500 characters max).');
+  if (!isClean(text)) return err('rephrase that. it tripped the language filter.');
+  try {
+    await setDoc(doc(Q, uid), { uid, handle, color, text, createdAt: serverTimestamp(), hidden: false, voters: [] });
+    say('move queued. /withdraw to retract it.');
+  } catch { err('could not submit. you may already have a move queued (/withdraw it first).'); }
+}
+
+function go(raw) {
+  const t = raw.trim();
+  if (!t) return;
+  if (t[0] === '/' && t[1] !== '/') {
+    say('> ' + t);
+    const [name, ...rest] = t.slice(1).split(/\s+/), n = name.toLowerCase();
+    return Object.hasOwn(CMDS, n) ? CMDS[n](rest.join(' ')) : err(`unknown command: /${name}. try /help`);
+  }
+  submitMove(t[0] === '/' ? t.slice(1) : t);
+}
+
+const cmd = $('cmd');
+cmd.addEventListener('input', fit);
+cmd.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); const v = cmd.value; cmd.value = ''; fit(); go(v); }
+});
+if (matchMedia('(pointer:fine)').matches) $('screen').onclick = () => { if (!getSelection().toString()) cmd.focus(); };
+if (window.visualViewport) { // keep the prompt above the on-screen keyboard
+  const h = () => { document.documentElement.style.setProperty('--h', visualViewport.height + 'px'); scrollTo(0, 0); };
+  visualViewport.addEventListener('resize', h); h();
+}
+
+// ---- Live data ----
+onSnapshot(query(collection(db, 'games', GAME_ID, 'story'), orderBy('createdAt')), (s) => {
+  const nodes = s.docs.map((d) => {
+    const x = d.data();
+    return x.kind === 'player'
+      ? el('p', { className: 'e', style: `--c:${safeColor(x.color)}` }, el('b', { className: 'h' }, x.handle), '> ', md(x.text))
+      : el('p', { className: 'e' }, md(x.text));
+  });
+  $('story').replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'sys' }, 'no transmissions yet.')]));
+  down();
+}, () => err('could not load the story. refresh to try again.'));
+
+onSnapshot(doc(db, 'games', GAME_ID), (s) => {
+  game = s.exists() ? s.data() : null;
+  const t = game?.title || 'terminal';
+  $('title').textContent = t; document.title = t;
+  $('state').textContent = !game ? 'no signal' : game.open ? 'moves open' : 'moves closed';
+  startQueue();
+});
+
+function startQueue() {
+  if (!uid || !game) return;
+  unsubQ && unsubQ();
+  const q = game.queueVisible ? query(Q, where('hidden', '==', false)) : query(Q, where('uid', '==', uid));
+  $('qh').textContent = game.queueVisible ? 'queue' + (game.upvotes ? ' (tap an entry or /vote n)' : '') : 'your queued move';
+  unsubQ = onSnapshot(q, (s) => {
+    items = s.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.voters?.length || 0) - (a.voters?.length || 0) || (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+    $('qlist').replaceChildren(...(items.length ? items.map((x, i) => el('div', { className: 'q' + (x.uid === uid ? ' mine' : ''), onclick: () => voteItem(x) },
+      el('span', { className: 'n' }, `${i + 1}.`),
+      el('span', { className: 'v' }, `▲${x.voters?.length || 0}${x.voters?.includes(uid) ? '✓' : ''}`),
+      el('span', { style: `--c:${safeColor(x.color)}` }, el('b', { className: 'h' }, x.handle), '> ', md(x.text))))
+      : [el('p', { className: 'sys' }, '(empty)')]));
+  }, () => $('qlist').replaceChildren(el('p', { className: 'sys err' }, 'queue unavailable.')));
+}
+
+au.onAuthStateChanged(auth, (u) => { if (u) { uid = u.uid; startQueue(); } });
+au.signInAnonymously(auth).catch(() => err('could not connect. refresh to try again.'));
+
+paintPrompt();
+say('link established. type /help for commands.');
+if (!handle) say('no handle set. use /handle <name> to log in.');
+</script>
+</body>
+</html>
