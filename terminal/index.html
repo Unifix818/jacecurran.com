@@ -17,8 +17,10 @@
   <h2>Your move</h2>
   <div class="row">
     <input id="handle" maxlength="20" placeholder="Handle" aria-label="Handle">
-    <input id="color" type="color" value="#7fd1b9" aria-label="Your color">
+    <span id="chip" class="chip">Preview</span>
   </div>
+  <div class="swatches" id="swatches" role="group" aria-label="Pick your color"></div>
+  <div class="row"><input id="hue" type="range" min="0" max="360" aria-label="Custom hue"><span class="hint">or slide for a custom color</span></div>
   <div class="row"><textarea id="text" maxlength="500" placeholder="What do you do?" aria-label="Your move"></textarea></div>
   <div class="row"><button id="send">Submit move</button><span class="hint">One move in the queue at a time. Withdraw yours to change it. Formatting: **bold**, *italic*, ~~strike~~, `code`.</span></div>
   <p class="err" id="msg" role="status"></p>
@@ -35,8 +37,38 @@ const $ = (id) => document.getElementById(id);
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const msg = (t) => ($('msg').textContent = t);
 
+// ---- Handle + color picker (saved in this browser, so they persist between visits) ----
+const SWATCHES = ['#ff6b6b', '#ff9f43', '#feca57', '#a3e635', '#4ade80', '#7fd1b9', '#38bdf8', '#6c8cff', '#a78bfa', '#e879f9', '#f472b6', '#e5e7eb'];
+const hslHex = (h, s = 0.7, l = 0.65) => {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return `#${f(0)}${f(8)}${f(4)}`;
+};
+const hueOf = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  if (!d) return 0;
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+};
+let color = (store('color') || '').toLowerCase();
+if (!/^#[0-9a-f]{6}$/.test(color)) color = '#7fd1b9';
+function setColor(c, fromSlider) {
+  color = c; store('color', c);
+  document.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', b.dataset.c === c));
+  if (!fromSlider) $('hue').value = Math.round(hueOf(c));
+  $('chip').style.color = c;
+}
+SWATCHES.forEach((c) => {
+  const b = el('button', { type: 'button', className: 'sw', title: c, onclick: () => setColor(c) });
+  b.dataset.c = c; b.style.setProperty('--c', c); b.setAttribute('aria-label', 'Color ' + c);
+  $('swatches').append(b);
+});
+$('hue').oninput = (e) => setColor(hslHex(+e.target.value), true);
 $('handle').value = store('handle') || '';
-$('color').value = store('color') || '#7fd1b9';
+$('handle').oninput = () => { store('handle', $('handle').value); $('chip').textContent = $('handle').value || 'Preview'; };
+$('chip').textContent = $('handle').value || 'Preview';
+setColor(color);
 
 let game = null, uid = null, unsubQ = null;
 const Q = collection(db, 'games', GAME_ID, 'submissions');
@@ -90,7 +122,7 @@ function renderQueue(s) {
 }
 
 $('send').onclick = async () => {
-  const handle = $('handle').value.trim().slice(0, 20), text = $('text').value.trim(), color = $('color').value;
+  const handle = $('handle').value.trim().slice(0, 20), text = $('text').value.trim();
   if (!uid) return msg('Still connecting. Try again in a moment.');
   if (!handle || !text) return msg('Add a handle and a move first.');
   if (!isClean(handle) || !isClean(text)) return msg('Please rephrase that. It tripped the language filter.');
