@@ -21,9 +21,9 @@ body{color:var(--fg);font:var(--fs)/1.25 var(--mono);display:grid;place-items:ce
     background:var(--grain),linear-gradient(155deg,var(--p1),var(--p2) 55%,var(--p3));
     box-shadow:0 0 0 1px #000,inset 0 3px 2px rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.28),inset 0 0 40px rgba(0,0,0,.12),0 40px 80px rgba(0,0,0,.9)}
   .screen{border-radius:var(--rs);box-shadow:0 0 0 3px #0c0c0c,0 0 0 5px rgba(0,0,0,.35),0 1px 0 6px rgba(255,255,255,.4)}
-  .monitor::before{content:"TERMINAL";position:absolute;left:calc(var(--pad) + 10px);bottom:11px;font:600 12px/1 system-ui,sans-serif;letter-spacing:.3em;
+  .monitor::before{content:"TERMINAL";position:absolute;left:calc(var(--pad) + 60px);bottom:11px;font:600 12px/1 system-ui,sans-serif;letter-spacing:.3em;
     color:rgba(0,0,0,.4);text-shadow:0 1px 0 rgba(255,255,255,.45)}
-  .monitor::after{content:"";position:absolute;right:calc(var(--pad) + 14px);bottom:14px;width:9px;height:9px;border-radius:50%;
+  .monitor::after{content:"";position:absolute;right:calc(var(--pad) + 120px);bottom:11px;width:9px;height:9px;border-radius:50%;
     background:#7dff9a;box-shadow:0 0 8px #7dff9a,inset 0 -1px 2px rgba(0,0,0,.4)}
 }
 
