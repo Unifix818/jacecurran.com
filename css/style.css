@@ -28,8 +28,8 @@ body {
 }
 
 .about-image {
-  max-width: 200px;
-  height: 200px;
+  max-width: 300px;
+  height: 300px;
   object-fit: cover;
   border-radius: 0.5rem;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.4);
